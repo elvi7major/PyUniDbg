@@ -1,0 +1,28 @@
+include LICENSE
+include NOTICE
+include README.md
+include CHANGELOG.md
+include CONTRIBUTING.md
+include ROADMAP.md
+
+# Type marker
+recursive-include src/pyunidbg py.typed
+
+# Web UI static assets (HTML / split CSS / JS)
+recursive-include src/pyunidbg/web/static *
+
+# Don't ship dev-only / build-only artefacts
+prune tests
+prune examples
+prune scripts
+prune plugins
+prune docs
+prune build
+prune dist
+prune *.egg-info
+prune .pytest_cache
+prune __pycache__
+
+global-exclude *.pyc
+global-exclude *.pyo
+global-exclude .DS_Store

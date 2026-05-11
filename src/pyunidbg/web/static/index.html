@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PyUniDbg — Web Interface</title>
+
+<!-- xterm.js -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.min.js"></script>
+
+<!-- Cytoscape.js for graph visualization -->
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.js"></script>
+
+<!-- CodeMirror for code editor -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/one-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
+
+<!-- App stylesheet -->
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────────── -->
+<div id="header">
+  <div id="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+    </svg>
+    PyUniDbg
+  </div>
+  <div class="header-sep"></div>
+  <select id="session-selector" title="Active session"></select>
+  <button id="btn-new-session" onclick="createSession()">+ New Session</button>
+  <div class="header-sep"></div>
+  <div style="display:flex;align-items:center;gap:8px;">
+    <span style="font-size:11px;color:var(--text2);">Arch:</span>
+    <select id="arch-select" style="width:80px;padding:3px 6px">
+      <option value="arm64">arm64</option>
+      <option value="arm">arm</option>
+      <option value="x86_64">x86_64</option>
+      <option value="x86">x86</option>
+    </select>
+    <span style="font-size:11px;color:var(--text2);">API:</span>
+    <input type="number" id="api-level" value="29" style="width:56px;padding:3px 6px">
+  </div>
+  <div class="header-spacer"></div>
+  <div id="dirty-indicator" title="Unsaved changes"></div>
+  <button class="proj-btn" id="btn-save-project" onclick="saveProject()" title="Save project annotations to JSON">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+    Save
+  </button>
+  <label class="proj-btn" title="Load project from JSON file">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    Load
+    <input type="file" id="project-file-input" accept=".json" style="display:none" onchange="loadProject(event)">
+  </label>
+  <div class="header-sep"></div>
+  <span id="emu-status" style="font-size:11px;color:var(--text2);">No library loaded</span>
+  <div class="header-sep"></div>
+  <div id="conn-status">
+    <div id="conn-dot"></div>
+    <span id="conn-label">Disconnected</span>
+  </div>
+</div>
+
+<!-- ── Main ──────────────────────────────────────────────────────────── -->
+<div id="main">
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <div class="nav-btn active" data-panel="dashboard" onclick="switchPanel('dashboard',this)" title="Dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      <span class="nav-label">Dash</span>
+    </div>
+    <div class="nav-btn" data-panel="binary" onclick="switchPanel('binary',this)" title="Load Binary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M13 2v7h7"/></svg>
+      <span class="nav-label">Binary</span>
+    </div>
+    <div class="nav-btn" data-panel="registers" onclick="switchPanel('registers',this)" title="Registers">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h7"/></svg>
+      <span class="nav-label">Regs</span>
+    </div>
+    <div class="nav-btn" data-panel="memory" onclick="switchPanel('memory',this)" title="Memory">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M10 14h.01M14 14h.01M18 14h.01"/></svg>
+      <span class="nav-label">Mem</span>
+    </div>
+    <div class="nav-btn" data-panel="disasm" onclick="switchPanel('disasm',this)" title="Disassembly">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+      <span class="nav-label">Disasm</span>
+    </div>
+    <div class="nav-btn" data-panel="graph" onclick="switchPanel('graph',this)" title="Graph View">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><line x1="7" y1="11" x2="17" y2="6"/><line x1="7" y1="13" x2="17" y2="18"/></svg>
+      <span class="nav-label">Graph</span>
+    </div>
+    <div class="nav-btn" data-panel="patches" onclick="switchPanel('patches',this);refreshPatches()" title="Patches &amp; Comments">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+      <span class="nav-label">Patches</span>
+    </div>
+    <div class="nav-sep"></div>
+    <div class="nav-btn" data-panel="hooks" onclick="switchPanel('hooks',this)" title="Hooks">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 12h-5.5a4 4 0 01-4-4V5a2 2 0 10-4 0v3a8 8 0 008 8H18a2 2 0 100-4z"/></svg>
+      <span class="nav-label">Hooks</span>
+    </div>
+    <div class="nav-btn" data-panel="breakpoints" onclick="switchPanel('breakpoints',this)" title="Breakpoints">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+      <span class="nav-label">BPs</span>
+    </div>
+    <div class="nav-sep"></div>
+    <div class="nav-btn" data-panel="analysis" onclick="switchPanel('analysis',this)" title="Analysis">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      <span class="nav-label">Analysis</span>
+    </div>
+    <div class="nav-btn" data-panel="scripting" onclick="switchPanel('scripting',this)" title="Scripting">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="10" y1="13" x2="8" y2="15"/><line x1="16" y1="13" x2="14" y2="15"/></svg>
+      <span class="nav-label">Script</span>
+    </div>
+    <div class="nav-btn" data-panel="rop" onclick="switchPanel('rop',this)" title="ROP/PWN">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span class="nav-label">ROP</span>
+    </div>
+    <div class="nav-btn" data-panel="concolic" onclick="switchPanel('concolic',this)" title="Concolic">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 012 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+      <span class="nav-label">Sym</span>
+    </div>
+    <div class="nav-sep"></div>
+    <div class="nav-btn" data-panel="reports" onclick="switchPanel('reports',this)" title="Reports">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+      <span class="nav-label">Report</span>
+    </div>
+    <div class="nav-btn" data-panel="config" onclick="switchPanel('config',this)" title="Configuration">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 004.93 19.07M19.07 4.93A10 10 0 0119.07 19.07M4.93 4.93A10 10 0 0119.07 19.07M4.93 19.07A10 10 0 014.93 4.93"/></svg>
+      <span class="nav-label">Config</span>
+    </div>
+    <div class="nav-sep"></div>
+    <div class="nav-btn" data-panel="ai" onclick="switchPanel('ai',this)" title="AI Assistant">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a10 10 0 110 20A10 10 0 0112 2z"/><path d="M8 12h8M12 8v8"/></svg>
+      <span class="nav-label">AI</span>
+    </div>
+  </div>
+
+  <!-- Content + Right Panel -->
+  <div id="content-wrap">
+    <div id="panels">
+
+      <!-- ── DASHBOARD ────────────────────────────────────────────── -->
+      <div class="panel active" id="panel-dashboard">
+        <div class="panel-header">
+          <span class="panel-title">Dashboard</span>
+          <div style="flex:1"></div>
+          <button class="btn btn-primary" onclick="refreshDashboard()" style="padding:4px 10px">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+            Refresh
+          </button>
+        </div>
+        <div class="panel-body">
+          <div class="dash-grid">
+            <div class="dash-card">
+              <div class="dash-card-label">Status</div>
+              <div class="dash-card-value" id="dash-status">Idle</div>
+              <div class="dash-card-sub">Emulator state</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-label">Architecture</div>
+              <div class="dash-card-value" id="dash-arch">—</div>
+              <div class="dash-card-sub">Target platform</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-label">Module</div>
+              <div class="dash-card-value" id="dash-module" style="font-size:14px">None</div>
+              <div class="dash-card-sub" id="dash-module-base">—</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-label">Hooks</div>
+              <div class="dash-card-value" id="dash-hooks">0</div>
+              <div class="dash-card-sub">Active hooks</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-label">Breakpoints</div>
+              <div class="dash-card-value" id="dash-bps">0</div>
+              <div class="dash-card-sub">Set breakpoints</div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-label">Sessions</div>
+              <div class="dash-card-value" id="dash-sessions">0</div>
+              <div class="dash-card-sub">Active sessions</div>
+            </div>
+          </div>
+          <div class="section-label">Quick Actions</div>
+          <div class="btn-row" style="margin-bottom:16px">
+            <button class="btn btn-primary" onclick="switchPanel('binary',document.querySelector('[data-panel=binary]'))">Load Binary</button>
+            <button class="btn btn-success" onclick="quickRun()">▶ Run JNI_OnLoad</button>
+            <button class="btn btn-ghost" onclick="fetchRegisters()">Read Registers</button>
+            <button class="btn btn-ghost" onclick="fetchMemoryMap()">Memory Map</button>
+          </div>
+          <div class="section-label">Run Any Function</div>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
+            <div class="field-row" style="flex:1;margin:0;min-width:180px">
+              <label>Function</label>
+              <select id="run-func-select" style="font-family:monospace;font-size:12px">
+                <option value="">-- load a library first --</option>
+              </select>
+            </div>
+            <div class="field-row" style="flex:1;margin:0;min-width:140px">
+              <label>Args (JSON array, e.g. [1,"str"])</label>
+              <input type="text" id="run-func-args" placeholder='[]' value="[]">
+            </div>
+            <button class="btn btn-success" onclick="runSelectedFunc()">▶ Run</button>
+          </div>
+          <div id="run-func-result" class="result-box" style="display:none;margin-bottom:16px"></div>
+          <div class="section-label">Activity Log</div>
+          <div class="log-area" id="activity-log">
+            <div class="log-line info">PyUniDbg Web UI loaded.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── BINARY ──────────────────────────────────────────────── -->
+      <div class="panel" id="panel-binary">
+        <div class="panel-header">
+          <span class="panel-title">Load Binary</span>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Upload Library</div>
+          <div class="field-row">
+            <label>Select .so / ELF file <span style="color:var(--text3);font-weight:400">— architecture is auto-detected from the ELF header</span></label>
+            <input type="file" id="file-input" accept=".so,.elf,*" onchange="onLibraryFileSelected(event)">
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <div class="field-row" style="flex:1">
+              <label>Architecture <span id="arch-detect-badge" style="display:none;font-weight:400;font-size:10px;color:var(--green);background:#14532d;padding:1px 6px;border-radius:8px;margin-left:6px">auto</span></label>
+              <select id="load-arch">
+                <option value="arm64">arm64 (AArch64)</option>
+                <option value="arm">arm (ARMv7)</option>
+                <option value="x86_64">x86_64</option>
+                <option value="x86">x86</option>
+              </select>
+            </div>
+            <div class="field-row" style="flex:1">
+              <label>Android API Level</label>
+              <input type="number" id="load-api" value="29" min="16" max="34">
+            </div>
+          </div>
+          <div class="btn-row" style="margin-bottom:20px">
+            <button class="btn btn-primary" onclick="loadBinary()" id="btn-load">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Load Library
+            </button>
+            <button class="btn btn-ghost" onclick="loadByPath()">Load from Path</button>
+            <button class="btn btn-danger" onclick="unloadBinary()" id="btn-unload" style="display:none">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
+              Unload
+            </button>
+          </div>
+          <div id="binary-info" style="display:none">
+            <div class="section-label">Library Information</div>
+            <div id="binary-info-content"></div>
+          </div>
+          <div class="section-label" style="margin-top:20px">Static Analysis (no emulation)</div>
+          <div class="field-row">
+            <label>File path on server</label>
+            <input type="text" id="static-path" placeholder="/path/to/lib.so">
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-ghost" onclick="staticAnalyze()">Analyze (Static)</button>
+          </div>
+          <div id="static-info" style="display:none;margin-top:12px"></div>
+          <!-- ── Strings viewer ───────────────────────────────────── -->
+          <div class="section-label" style="margin-top:20px">
+            Strings
+            <span style="font-weight:400;font-size:11px;color:var(--text3);margin-left:8px">Printable strings from data sections</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
+            <div class="field-row" style="width:120px;margin:0">
+              <label>Min length</label>
+              <input type="number" id="strings-min-len" value="4" min="1" max="50">
+            </div>
+            <div class="field-row" style="margin:0">
+              <label>Encoding</label>
+              <select id="strings-encoding">
+                <option value="all">All</option>
+                <option value="ascii">ASCII</option>
+                <option value="utf16">UTF-16</option>
+              </select>
+            </div>
+            <button class="btn btn-ghost" onclick="extractStrings()">
+              <span class="spinner" id="strings-spinner" style="display:none"></span>
+              Extract Strings
+            </button>
+          </div>
+          <div id="strings-result" style="display:none">
+            <div id="strings-stats" style="font-size:11px;color:var(--text2);margin-bottom:6px"></div>
+            <div style="max-height:320px;overflow:auto">
+              <table class="data-table" id="strings-table">
+                <thead><tr><th>Address</th><th>Enc</th><th>Len</th><th>Section</th><th>Value</th></tr></thead>
+                <tbody id="strings-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── REGISTERS ───────────────────────────────────────────── -->
+      <div class="panel" id="panel-registers">
+        <div class="panel-header">
+          <span class="panel-title">Registers</span>
+          <div style="flex:1"></div>
+          <button class="btn btn-ghost" style="padding:4px 10px" onclick="fetchRegisters()">
+            <span class="spinner" id="regs-spinner" style="display:none"></span> Refresh
+          </button>
+        </div>
+        <div class="panel-body">
+          <div class="reg-grid" id="reg-grid">
+            <div style="color:var(--text2);font-size:12px;">Load a library and run to see registers.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── MEMORY ─────────────────────────────────────────────── -->
+      <div class="panel" id="panel-memory">
+        <div class="sub-tabs">
+          <div class="sub-tab active" onclick="switchSubTab('mem','hex',this)">Hex View</div>
+          <div class="sub-tab" onclick="switchSubTab('mem','map',this)">Memory Map</div>
+          <div class="sub-tab" onclick="switchSubTab('mem','search',this)">Search</div>
+        </div>
+        <div id="mem-hex" class="sub-content active" style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <div class="field-row" style="flex:1;margin:0;min-width:200px">
+              <label>Address (hex) <span style="color:var(--text3);font-weight:400">— pick or type your own</span></label>
+              <input type="text" id="mem-addr" placeholder="0x400000" list="mem-anchors-datalist">
+              <datalist id="mem-anchors-datalist"></datalist>
+            </div>
+            <div class="field-row" style="margin:0;min-width:200px">
+              <label>Quick jump</label>
+              <select id="mem-quick-addr" onchange="onQuickMemAddrChange(this)">
+                <option value="">— quick jump —</option>
+              </select>
+            </div>
+            <div class="field-row" style="width:100px;margin:0">
+              <label>Size (bytes)</label>
+              <input type="number" id="mem-size" value="256" min="1" max="65536">
+            </div>
+            <button class="btn btn-primary" onclick="fetchMemory()">Read</button>
+            <button class="btn btn-ghost" onclick="populateMemoryQuickAddrs();autoFillMemoryAddr()" title="Re-scan memory map">Refresh</button>
+          </div>
+          <div id="hex-view">Load a library — the address auto-fills from the module base.</div>
+        </div>
+        <div id="mem-map" class="sub-content" style="flex-direction:column;gap:8px">
+          <button class="btn btn-ghost" style="align-self:flex-start" onclick="fetchMemoryMap()">Refresh Map</button>
+          <div id="mem-map-content">
+            <div style="color:var(--text2);font-size:12px;">No data. Load a library first.</div>
+          </div>
+        </div>
+        <div id="mem-search" class="sub-content" style="flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <div class="field-row" style="flex:1;margin:0;min-width:160px">
+              <label>Pattern</label>
+              <input type="text" id="search-pattern" placeholder="DE AD BE EF or text…">
+            </div>
+            <div class="field-row" style="margin:0;width:110px">
+              <label>Type</label>
+              <select id="search-type">
+                <option value="hex">Hex bytes</option>
+                <option value="ascii">ASCII string</option>
+                <option value="utf16">UTF-16</option>
+                <option value="int32">Int32</option>
+                <option value="int64">Int64</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" onclick="searchMemory()" style="align-self:flex-end">Search</button>
+          </div>
+          <div id="search-results" style="color:var(--text2);font-size:12px">Results appear here.</div>
+        </div>
+      </div>
+
+      <!-- ── DISASSEMBLY ────────────────────────────────────────── -->
+      <div class="panel" id="panel-disasm">
+        <div class="sub-tabs">
+          <!-- Binary first: most users open this section to browse the
+               loaded library statically; "Runtime" only matters once
+               execution has started. -->
+          <div class="sub-tab active" onclick="switchSubTab('disasm','binary',this);loadBinaryDisasm()">Binary</div>
+          <div class="sub-tab" onclick="switchSubTab('disasm','runtime',this)">Runtime</div>
+          <div class="sub-tab" onclick="switchSubTab('disasm','scan',this)">Scan / Signatures</div>
+        </div>
+
+        <!-- Runtime sub-tab (existing) -->
+        <div id="disasm-runtime" class="sub-content flex-col" style="overflow:hidden">
+          <div style="display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap">
+            <div class="field-row" style="flex:1;margin:0;min-width:140px">
+              <label>Address</label>
+              <input type="text" id="disasm-addr" placeholder="0x0 or function name">
+            </div>
+            <div class="field-row" style="width:80px;margin:0">
+              <label>Count</label>
+              <input type="number" id="disasm-count" value="40" min="1" max="500">
+            </div>
+            <div style="align-self:flex-end">
+              <button class="btn btn-primary" onclick="fetchDisasm()">Disassemble</button>
+              <button class="btn btn-ghost" onclick="disasmAtPC()">@ PC</button>
+            </div>
+          </div>
+          <div style="flex:1;overflow:auto;padding:0">
+            <table class="data-table" id="disasm-table">
+              <thead><tr><th>Address</th><th>Bytes</th><th>Mnemonic</th><th>Operands</th></tr></thead>
+              <tbody id="disasm-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Binary sub-tab (static file disassembly) -->
+        <div id="disasm-binary" class="sub-content flex-col active" style="overflow:hidden;height:100%">
+          <div style="display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;align-items:flex-end">
+            <div class="field-row" style="margin:0;min-width:180px;flex:1">
+              <label>Function / Symbol</label>
+              <select id="bin-disasm-func" onchange="onBinFuncChange()" style="font-family:monospace;font-size:12px">
+                <option value="">-- load a library first --</option>
+              </select>
+            </div>
+            <div class="field-row" style="margin:0;min-width:120px">
+              <label>Section</label>
+              <select id="bin-disasm-section" onchange="onBinSectionChange()" style="font-family:monospace;font-size:12px">
+                <option value="">.text</option>
+              </select>
+            </div>
+            <div class="field-row" style="width:80px;margin:0">
+              <label>Max insns</label>
+              <input type="number" id="bin-disasm-count" value="200" min="1" max="2000">
+            </div>
+            <button class="btn btn-primary" onclick="fetchStaticDisasm()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              Disassemble
+            </button>
+            <button class="btn btn-ghost" onclick="disasmAllFunctions()" title="Disassemble all exported/FUNC symbols">
+              All Functions
+            </button>
+          </div>
+          <div style="display:flex;flex:1;overflow:hidden">
+            <!-- Function list sidebar -->
+            <div id="bin-func-list" style="width:220px;overflow-y:auto;border-right:1px solid var(--border);flex-shrink:0;background:var(--bg2)">
+              <div style="padding:6px 10px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);border-bottom:1px solid var(--border)">Exports</div>
+              <div id="bin-func-list-body" style="font-family:monospace;font-size:11px">
+                <div style="padding:8px 10px;color:var(--text3)">Load a library to see symbols.</div>
+              </div>
+            </div>
+            <!-- Disassembly listing -->
+            <div style="flex:1;overflow:auto;padding:0">
+              <div id="bin-disasm-info" style="padding:6px 12px;font-size:11px;color:var(--text2);border-bottom:1px solid var(--border);display:none">
+                <span id="bin-disasm-target" style="color:var(--cyan);font-weight:600"></span>
+                <span id="bin-disasm-meta" style="margin-left:12px"></span>
+              </div>
+              <table class="data-table" id="bin-disasm-table">
+                <thead><tr><th style="width:30px"></th><th>Address</th><th>Bytes</th><th>Mnemonic</th><th>Operands</th></tr></thead>
+                <tbody id="bin-disasm-body">
+                  <tr><td colspan="6" style="color:var(--text3);padding:20px;text-align:center">
+                    Select a function or section and click Disassemble, or click a function in the list.
+                  </td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scan / Signatures sub-tab -->
+        <div id="disasm-scan" class="sub-content flex-col" style="overflow:hidden;height:100%">
+          <div style="display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;align-items:flex-end">
+            <div class="field-row" style="flex:1;margin:0;min-width:140px">
+              <label>Filter by name</label>
+              <input type="text" id="scan-filter" placeholder="e.g. Java_ or encrypt">
+            </div>
+            <label style="align-self:flex-end;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text2);cursor:pointer">
+              <input type="checkbox" id="scan-jni-only"> JNI only
+            </label>
+            <button class="btn btn-primary" onclick="scanFunctions()">
+              <span class="spinner" id="scan-spinner" style="display:none"></span>
+              Scan Function Args
+            </button>
+          </div>
+          <div style="display:flex;flex:1;overflow:hidden">
+            <!-- Scan result list -->
+            <div id="scan-func-list" style="width:260px;overflow-y:auto;border-right:1px solid var(--border);flex-shrink:0;background:var(--bg2)">
+              <div style="padding:6px 10px;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--text3);border-bottom:1px solid var(--border)">Functions <span id="scan-count"></span></div>
+              <div id="scan-func-list-body" style="font-family:monospace;font-size:11px">
+                <div style="padding:8px 10px;color:var(--text3)">Click "Scan Function Args" to detect signatures.</div>
+              </div>
+            </div>
+            <!-- Signature detail -->
+            <div style="flex:1;overflow:auto;padding:12px 16px">
+              <div id="scan-detail" style="font-size:12px;color:var(--text2)">
+                <p>Select a function to see its inferred signature and auto-fill the Call form.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── HOOKS ──────────────────────────────────────────────── -->
+      <div class="panel" id="panel-hooks">
+        <div class="panel-header">
+          <span class="panel-title">Hooks</span>
+          <div style="flex:1"></div>
+          <button class="btn btn-primary" onclick="openAddHook()">+ Add Hook</button>
+        </div>
+        <div class="panel-body">
+          <div id="hooks-list">
+            <div style="color:var(--text2);font-size:12px">No hooks configured.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── BREAKPOINTS ────────────────────────────────────────── -->
+      <div class="panel" id="panel-breakpoints">
+        <div class="panel-header">
+          <span class="panel-title">Breakpoints</span>
+          <div style="flex:1"></div>
+          <button class="btn btn-primary" onclick="openAddBP()">+ Add Breakpoint</button>
+        </div>
+        <div class="panel-body">
+          <div id="bp-list">
+            <div style="color:var(--text2);font-size:12px">No breakpoints set.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── ANALYSIS ───────────────────────────────────────────── -->
+      <div class="panel" id="panel-analysis">
+        <div class="sub-tabs">
+          <div class="sub-tab active" onclick="switchSubTab('analysis','coverage',this)">Coverage</div>
+          <div class="sub-tab" onclick="switchSubTab('analysis','trace',this)">Trace</div>
+          <div class="sub-tab" onclick="switchSubTab('analysis','taint',this)">Taint</div>
+          <div class="sub-tab" onclick="switchSubTab('analysis','deobfuscate',this)">Deobfuscate</div>
+          <div class="sub-tab" onclick="switchSubTab('analysis','antitamper',this)">Anti-Tamper</div>
+          <div class="sub-tab" onclick="switchSubTab('analysis','crypto',this)">Crypto</div>
+        </div>
+        <div id="analysis-coverage" class="sub-content active">
+          <div class="section-label">Code Coverage</div>
+          <div class="field-row">
+            <label>Function (optional)</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="cov-func" placeholder="JNI_OnLoad" style="flex:1" list="all-functions-datalist">
+              <select onchange="if(this.value){$('cov-func').value=this.value;this.value='';}" style="width:170px" data-pickfn="cov-func">
+                <option value="">— pick from binary —</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="runAnalysis('coverage',{function:$('cov-func').value})">
+            ▶ Run Coverage
+          </button>
+          <div id="cov-result" class="result-box" style="display:none"></div>
+        </div>
+        <div id="analysis-trace" class="sub-content">
+          <div class="section-label">Instruction Trace</div>
+          <div class="field-row">
+            <label>Function (optional)</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="trace-func" placeholder="JNI_OnLoad" style="flex:1" list="all-functions-datalist">
+              <select onchange="if(this.value){$('trace-func').value=this.value;this.value='';}" style="width:170px" data-pickfn="trace-func">
+                <option value="">— pick from binary —</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="runAnalysis('trace',{function:$('trace-func').value})">
+            ▶ Start Trace
+          </button>
+          <div id="trace-result" class="result-box" style="display:none"></div>
+          <div id="trace-table-wrap" style="display:none;margin-top:12px">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Address</th><th>Mnemonic</th><th>Operands</th></tr></thead>
+              <tbody id="trace-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="analysis-taint" class="sub-content">
+          <div class="section-label">Taint Analysis</div>
+          <div class="field-row">
+            <label>Source function</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="taint-source" placeholder="e.g. Java_com_example_getKey" style="flex:1" list="all-functions-datalist">
+              <select onchange="if(this.value){$('taint-source').value=this.value;this.value='';}" style="width:170px" data-pickfn="taint-source">
+                <option value="">— pick from binary —</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="runAnalysis('taint',{source:$('taint-source').value})">
+            ▶ Analyze Taint
+          </button>
+          <div id="taint-result" class="result-box" style="display:none"></div>
+        </div>
+        <div id="analysis-deobfuscate" class="sub-content">
+          <div class="section-label">API Deobfuscation</div>
+          <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
+            Detect dynamically resolved API calls and obfuscated string decryption routines.
+          </p>
+          <button class="btn btn-primary" onclick="runAnalysis('deobfuscate',{})">
+            ▶ Run Deobfuscation
+          </button>
+          <div id="deobfuscate-result" class="result-box" style="display:none"></div>
+        </div>
+        <div id="analysis-antitamper" class="sub-content">
+          <div class="section-label">Anti-Tampering Detection</div>
+          <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
+            Detect integrity checks, frida detection, root detection, and other anti-analysis techniques.
+          </p>
+          <button class="btn btn-primary" onclick="runAnalysis('anti_tampering',{})">
+            ▶ Detect Anti-Tampering
+          </button>
+          <div id="antitamper-result" class="result-box" style="display:none"></div>
+        </div>
+        <div id="analysis-crypto" class="sub-content">
+          <div class="section-label">Crypto Detection</div>
+          <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
+            Scan the binary for AES, DES, MD5, SHA-1, SHA-256, and RC4 cryptographic constants.
+            Works without running the binary.
+          </p>
+          <button class="btn btn-primary" onclick="runCryptoDetection()">
+            <span class="spinner" id="crypto-spinner" style="display:none"></span>
+            ▶ Scan for Crypto Constants
+          </button>
+          <div id="crypto-result" style="display:none;margin-top:12px">
+            <div id="crypto-stats" style="font-size:11px;color:var(--text2);margin-bottom:8px"></div>
+            <table class="data-table" id="crypto-table">
+              <thead><tr><th>Algorithm</th><th>Confidence</th><th>Address</th><th>Signature</th><th>Section</th></tr></thead>
+              <tbody id="crypto-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── SCRIPTING ──────────────────────────────────────────── -->
+      <div class="panel" id="panel-scripting">
+        <div class="sub-tabs">
+          <div class="sub-tab active" onclick="switchSubTab('script','editor',this)">Editor</div>
+          <div class="sub-tab" onclick="switchSubTab('script','export',this)">Export</div>
+        </div>
+        <!-- Editor sub-tab -->
+        <div id="script-editor" class="sub-content active" style="display:flex;flex-direction:column;overflow:hidden;gap:0;padding:0">
+          <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--bg2)">
+            <select id="script-type" style="padding:4px 8px;width:auto">
+              <option value="python">Python</option>
+              <option value="frida">Frida JS</option>
+            </select>
+            <button class="btn btn-success" onclick="runScript()">▶ Run</button>
+            <button class="btn btn-ghost" onclick="loadScriptTemplate()">Templates</button>
+            <div style="flex:1"></div>
+            <span style="font-size:10px;color:var(--text3)">Ctrl+Space: autocomplete &nbsp; Ctrl+Enter: run</span>
+          </div>
+          <div style="flex:1;overflow:hidden;padding:0">
+            <textarea id="script-cm-area"></textarea>
+          </div>
+          <div style="flex-shrink:0;padding:8px 12px;border-top:1px solid var(--border)">
+            <div class="section-label" style="margin:0 0 4px 0">Output</div>
+            <div class="script-output" id="script-output">Script output appears here...</div>
+          </div>
+        </div>
+        <!-- Export sub-tab -->
+        <div id="script-export" class="sub-content" style="padding:16px;overflow-y:auto">
+          <div class="export-section">
+            <div class="export-section-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--orange)" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+              Export as Frida Snippet
+            </div>
+            <p style="font-size:11px;color:var(--text2);margin-bottom:8px">
+              Generates a Frida JavaScript snippet from your current script and hook configuration.
+            </p>
+            <div class="btn-row" style="margin-bottom:8px">
+              <button class="btn btn-primary" onclick="exportFrida()">Generate Frida Snippet</button>
+              <button class="btn btn-ghost" onclick="copyExport('frida')">Copy</button>
+            </div>
+            <div class="export-output" id="export-frida-output" style="display:none"></div>
+          </div>
+
+          <div class="export-section">
+            <div class="export-section-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              Export as LSPosed / Xposed Module
+            </div>
+            <p style="font-size:11px;color:var(--text2);margin-bottom:8px">
+              Generates a Java class skeleton for an LSPosed/Xposed module that replicates your hook setup.
+            </p>
+            <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:8px;flex-wrap:wrap">
+              <div class="field-row" style="margin:0;flex:1;min-width:180px">
+                <label>Package name</label>
+                <input type="text" id="xposed-package" placeholder="com.example.target" value="com.example.target">
+              </div>
+              <div class="field-row" style="margin:0;flex:1;min-width:180px">
+                <label>Module class name</label>
+                <input type="text" id="xposed-classname" placeholder="HookModule" value="HookModule">
+              </div>
+            </div>
+            <div class="btn-row" style="margin-bottom:8px">
+              <button class="btn btn-primary" onclick="exportXposed()">Generate Xposed Module</button>
+              <button class="btn btn-ghost" onclick="copyExport('xposed')">Copy</button>
+            </div>
+            <div class="export-output" id="export-xposed-output" style="display:none"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── ROP / PWN ──────────────────────────────────────────── -->
+      <div class="panel" id="panel-rop">
+        <div class="sub-tabs">
+          <div class="sub-tab active" onclick="switchSubTab('rop','gadgets',this)">Gadget Finder</div>
+          <div class="sub-tab" onclick="switchSubTab('rop','chain',this)">ROP Chain</div>
+          <div class="sub-tab" onclick="switchSubTab('rop','shellcode',this)">Shellcode</div>
+        </div>
+        <div id="rop-gadgets" class="sub-content active">
+          <div class="section-label">Find ROP Gadgets</div>
+          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="field-row" style="flex:1;margin:0">
+              <label>Filter (e.g. pop x0; ret)</label>
+              <input type="text" id="gadget-filter" placeholder="Leave empty for all">
+            </div>
+            <div class="field-row" style="width:100px;margin:0">
+              <label>Max gadgets</label>
+              <input type="number" id="gadget-max" value="200" min="1" max="5000">
+            </div>
+            <div style="align-self:flex-end">
+              <button class="btn btn-primary" onclick="findGadgets()">Find Gadgets</button>
+            </div>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="gadget-progress"></div></div>
+          <div class="gadget-list" id="gadget-list">
+            <div style="color:var(--text2);font-size:12px">Load a library first, then click Find Gadgets.</div>
+          </div>
+        </div>
+        <div id="rop-chain" class="sub-content">
+          <div class="section-label">Build ROP Chain</div>
+          <div class="field-row">
+            <label>Goal (e.g. call mprotect, execve)</label>
+            <input type="text" id="rop-goal" placeholder="execve /bin/sh">
+          </div>
+          <button class="btn btn-primary" onclick="buildROPChain()">Build Chain</button>
+          <div id="rop-chain-result" class="result-box" style="display:none;margin-top:12px"></div>
+        </div>
+        <div id="rop-shellcode" class="sub-content">
+          <div class="section-label">Shellcode Generator</div>
+          <div class="field-row">
+            <label>Payload type</label>
+            <select id="shellcode-type">
+              <option>exec /bin/sh</option>
+              <option>connect-back</option>
+              <option>custom</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>Custom assembly (optional)</label>
+            <textarea id="shellcode-asm" rows="5" placeholder="mov x0, #0&#10;svc #0"></textarea>
+          </div>
+          <button class="btn btn-primary" onclick="genShellcode()">Generate</button>
+          <div id="shellcode-result" class="result-box" style="display:none;margin-top:12px"></div>
+        </div>
+      </div>
+
+      <!-- ── CONCOLIC ───────────────────────────────────────────── -->
+      <div class="panel" id="panel-concolic">
+        <div class="panel-header">
+          <span class="panel-title">Concolic / Symbolic Execution</span>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Configuration</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+            <div class="field-row" style="margin:0">
+              <label>Target function</label>
+              <input type="text" id="conc-func" placeholder="function_name">
+            </div>
+            <div class="field-row" style="margin:0">
+              <label>Max paths</label>
+              <input type="number" id="conc-paths" value="10" min="1" max="1000">
+            </div>
+            <div class="field-row" style="margin:0">
+              <label>Symbolic input arg index</label>
+              <input type="number" id="conc-arg" value="0" min="0">
+            </div>
+            <div class="field-row" style="margin:0">
+              <label>Input size (bytes)</label>
+              <input type="number" id="conc-size" value="16" min="1" max="4096">
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="runConcolic()">▶ Explore Paths</button>
+          <div id="conc-result" class="result-box" style="display:none;margin-top:12px"></div>
+          <div id="conc-paths-list" style="display:none;margin-top:12px">
+            <div class="section-label">Discovered Paths</div>
+            <div id="conc-paths-content"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── REPORTS ────────────────────────────────────────────── -->
+      <div class="panel" id="panel-reports">
+        <div class="panel-header">
+          <span class="panel-title">Reports</span>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Generate Report</div>
+          <div class="field-row">
+            <label>Format</label>
+            <select id="report-fmt">
+              <option value="json">JSON</option>
+              <option value="markdown">Markdown</option>
+              <option value="html">HTML</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="generateReport()" style="margin-bottom:16px">Generate Report</button>
+          <div id="report-content" style="display:none">
+            <div class="section-label">Report Output</div>
+            <textarea id="report-output" rows="20" readonly
+              style="font-family:monospace;font-size:12px;background:var(--bg2);resize:vertical"></textarea>
+            <div class="btn-row" style="margin-top:8px">
+              <button class="btn btn-ghost" onclick="downloadReport()">Download</button>
+              <button class="btn btn-ghost" onclick="copyReport()">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── CONFIG ────────────────────────────────────────────── -->
+      <div class="panel" id="panel-config">
+        <div class="panel-header">
+          <span class="panel-title">Configuration</span>
+          <div style="flex:1"></div>
+          <button class="btn btn-primary" onclick="saveConfig()">Save</button>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Server Info</div>
+          <div id="version-info" class="result-box">Loading...</div>
+          <div class="section-label" style="margin-top:16px">PyUniDbg Settings</div>
+          <div id="config-form"></div>
+          <div class="section-label" style="margin-top:16px">CLI Command Runner</div>
+          <div class="field-row">
+            <label>Command (without "pyunidbg")</label>
+            <input type="text" id="cfg-cli-cmd" placeholder="version --json">
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" onclick="runCLICommand()">Run Command</button>
+          </div>
+          <div id="cli-cmd-output" class="script-output" style="display:none;margin-top:10px"></div>
+        </div>
+      </div>
+
+      <!-- ── GRAPH VIEW ─────────────────────────────────────────── -->
+      <div class="panel" id="panel-graph">
+        <div class="panel-header">
+          <span class="panel-title">Graph View</span>
+          <div class="graph-toolbar" style="flex:1;padding:0;margin-left:12px">
+            <button class="graph-mode-btn active" id="graph-mode-cfg" onclick="setGraphMode('cfg',this)">CFG</button>
+            <button class="graph-mode-btn" id="graph-mode-callgraph" onclick="setGraphMode('callgraph',this)">Call Graph</button>
+            <div style="display:flex;align-items:center;gap:6px;margin-left:8px">
+              <input type="text" id="graph-addr-input" placeholder="0x1234 (for CFG)" style="width:160px;padding:3px 8px">
+              <button class="btn btn-primary" style="padding:4px 10px" onclick="loadGraph()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+                Build
+              </button>
+            </div>
+            <div style="margin-left:auto;display:flex;gap:6px">
+              <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="cyFit()" title="Fit graph">Fit</button>
+              <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="cyZoom(1.3)">+</button>
+              <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px" onclick="cyZoom(0.77)">−</button>
+            </div>
+          </div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;padding:10px 16px 16px">
+          <div class="graph-legend" id="graph-legend-cfg">
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#569cd6"></div> Basic Block</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#4ec9b0"></div> Conditional</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#f14c4c"></div> Unconditional</div>
+            <div class="graph-legend-item" style="color:var(--text3)"><div class="legend-dot" style="background:#555"></div> Fall-through</div>
+          </div>
+          <div class="graph-legend" id="graph-legend-callgraph" style="display:none">
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#c586c0"></div> JNI</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#4fc1ff"></div> libc</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#dcdcaa"></div> C++ mangled</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#4ec9b0"></div> Export</div>
+            <div class="graph-legend-item"><div class="legend-dot" style="background:#9ca3af"></div> Internal</div>
+            <div class="graph-legend-item" style="color:var(--text3)"><div class="legend-dot" style="background:#555"></div> Call edge</div>
+          </div>
+          <div id="graph-status" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
+          <div id="graph-container">
+            <div id="cy"></div>
+            <div id="graph-placeholder" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--text3);pointer-events:none">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".4"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><line x1="7" y1="11" x2="17" y2="6"/><line x1="7" y1="13" x2="17" y2="18"/></svg>
+              <span>Enter an address and click Build (CFG) or click Build (Call Graph)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── PATCHES & COMMENTS ─────────────────────────────────── -->
+      <div class="panel" id="panel-patches">
+        <div class="panel-header">
+          <span class="panel-title">Patches &amp; Comments</span>
+          <button class="btn btn-primary" style="padding:4px 10px;margin-left:auto" onclick="openAddPatchFor('')">
+            + Add Patch
+          </button>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+          <div class="sub-tabs">
+            <div class="sub-tab active" onclick="switchSubTab('ptab','patches',this)">Patches</div>
+            <div class="sub-tab" onclick="switchSubTab('ptab','comments',this)">Comments</div>
+          </div>
+          <div id="ptab-patches" class="sub-content active">
+            <div class="btn-row" style="margin-bottom:12px">
+              <button class="btn btn-ghost" style="font-size:11px" onclick="refreshPatches()">Refresh</button>
+            </div>
+            <div id="patches-list"><div style="color:var(--text2);font-size:12px">No patches applied.</div></div>
+          </div>
+          <div id="ptab-comments" class="sub-content">
+            <div class="btn-row" style="margin-bottom:12px">
+              <button class="btn btn-ghost" style="font-size:11px" onclick="refreshComments()">Refresh</button>
+              <button class="btn btn-ghost" style="font-size:11px" onclick="openAddCommentModal()">+ Add Comment</button>
+            </div>
+            <div id="comments-list"><div style="color:var(--text2);font-size:12px">No comments added.</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── AI ASSISTANT ───────────────────────────────────────── -->
+      <div class="panel" id="panel-ai">
+        <div class="panel-header">
+          <span class="panel-title">AI Assistant</span>
+          <button class="btn btn-ghost" style="padding:3px 8px;font-size:11px;margin-left:auto" onclick="clearAIChat()">Clear Chat</button>
+        </div>
+        <div class="ai-panel-body">
+          <div class="ai-config-section">
+            <div class="ai-config-grid">
+              <div class="field-row" style="margin:0">
+                <label>Provider</label>
+                <select id="ai-provider" onchange="onAIProviderChange()">
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="ollama">Ollama (local)</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div class="field-row" style="margin:0">
+                <label>Model</label>
+                <input type="text" id="ai-model" placeholder="gpt-4o">
+              </div>
+              <div class="field-row" style="margin:0">
+                <label>API Key</label>
+                <input type="password" id="ai-api-key" placeholder="sk-..." autocomplete="off">
+              </div>
+              <div class="field-row" style="margin:0">
+                <label>Base URL</label>
+                <input type="text" id="ai-base-url" placeholder="https://api.openai.com/v1">
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+              <div class="ai-context-row">
+                <span style="font-size:11px;color:var(--text3);margin-right:4px">Context:</span>
+                <label class="ai-context-item"><input type="checkbox" id="ctx-disasm" checked> Disasm</label>
+                <label class="ai-context-item"><input type="checkbox" id="ctx-regs"> Registers</label>
+                <label class="ai-context-item"><input type="checkbox" id="ctx-memmap"> Mem Map</label>
+                <label class="ai-context-item"><input type="checkbox" id="ctx-patches" checked> Patches</label>
+                <label class="ai-context-item"><input type="checkbox" id="ctx-hooks"> Hooks</label>
+              </div>
+              <button class="btn btn-ghost" style="font-size:11px;padding:3px 8px" onclick="saveAIConfig()">Save Config</button>
+            </div>
+          </div>
+          <div class="ai-chat-body" id="ai-chat-body">
+            <div class="ai-msg assistant" style="align-self:flex-start">
+              Hello! I'm your AI analysis assistant. Configure your API key above, then ask me anything about the loaded binary — I can help with reverse engineering, explaining disassembly, analyzing patterns, and more.
+            </div>
+          </div>
+          <div class="ai-input-row">
+            <textarea id="ai-input" placeholder="Ask about the binary, request analysis, explain instructions..." rows="2"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAIMessage()}"></textarea>
+            <button class="btn btn-primary" onclick="sendAIMessage()" style="align-self:flex-end;padding:8px 14px">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /#panels -->
+
+    <!-- Resize handle -->
+    <div id="resize-handle"></div>
+
+    <!-- ── Terminal panel ─────────────────────────────────────────── -->
+    <div id="terminal-panel">
+      <div id="terminal-tabs">
+        <div class="term-tab active" onclick="switchTermTab('xterm',this)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Terminal
+        </div>
+        <div class="term-tab" onclick="switchTermTab('logs',this)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Logs
+        </div>
+        <div class="term-tab" onclick="switchTermTab('cli',this)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="4 6 12 12 4 18"/></svg>
+          CLI Runner
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:4px;padding-right:6px">
+          <button id="term-toggle-btn" class="term-icon-btn" onclick="toggleTerminalPanel()" title="Hide footer (terminal / logs / CLI)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="terminal-body">
+        <div id="terminal-container"></div>
+        <div id="log-panel">
+          <div id="log-viewer"></div>
+          <div id="log-toolbar">
+            <select id="log-level-filter" onchange="filterLogs()" title="Minimum log level">
+              <option value="debug">DEBUG+</option>
+              <option value="info" selected>INFO+</option>
+              <option value="warning">WARNING+</option>
+              <option value="error">ERROR+</option>
+            </select>
+            <input type="text" id="log-text-filter" placeholder="Filter text..." oninput="filterLogs()" style="width:180px">
+            <label style="font-size:11px;color:var(--text2);display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="log-autoscroll" checked style="width:auto"> Auto-scroll
+            </label>
+            <button class="btn btn-ghost" style="padding:2px 8px;font-size:10px" onclick="clearLogs()">Clear</button>
+            <span id="log-count">0 entries</span>
+          </div>
+        </div>
+        <div id="cli-panel">
+          <div id="cli-output"><span style="color:var(--text2)">PyUniDbg CLI runner. Commands are run via pyunidbg CLI.
+</span></div>
+          <div id="cli-input-row">
+            <span id="cli-prompt">pyunidbg&gt;&nbsp;</span>
+            <input type="text" id="cli-input" placeholder="version --json" onkeydown="cliKeydown(event)">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating "show terminal" pill: only visible when the footer is
+         collapsed so the user can re-expand it. -->
+    <button id="term-show-pill" class="term-show-pill" onclick="toggleTerminalPanel()" title="Show terminal / logs / CLI">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+      Terminal
+    </button>
+  </div><!-- /#content-wrap -->
+
+  <!-- Right info panel -->
+  <div id="info-panel">
+    <div id="info-panel-header">
+      <span>Live State</span>
+      <button class="btn btn-ghost" style="padding:2px 6px;font-size:10px" onclick="fetchRegisters()">↻</button>
+    </div>
+    <div id="info-panel-body">
+      <div class="section-label">Registers</div>
+      <div class="mini-reg-grid" id="mini-reg-grid">
+        <div style="color:var(--text3);font-size:11px;grid-column:span 2">No data</div>
+      </div>
+      <div class="section-label" style="margin-top:12px">Module</div>
+      <div id="right-module" style="font-size:11px;color:var(--text2)">—</div>
+      <div class="section-label" style="margin-top:12px">Hook Events</div>
+      <div id="right-hooks" style="font-size:11px;font-family:monospace;color:var(--orange)">—</div>
+    </div>
+  </div>
+
+</div><!-- /#main -->
+
+<!-- ── Modals ──────────────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-add-hook">
+  <div class="modal">
+    <div class="modal-title">Add Hook</div>
+    <div class="field-row">
+      <label>Address or function name</label>
+      <input type="text" id="hook-addr-input" placeholder="0x12345 or JNI_OnLoad">
+    </div>
+    <div class="field-row">
+      <label>Hook name (label)</label>
+      <input type="text" id="hook-name-input" placeholder="my_hook">
+    </div>
+    <div class="field-row">
+      <label>Script (optional Python, runs on hit)</label>
+      <textarea id="hook-script-input" rows="4" placeholder="print(f'Hit at {address:#x}')"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-hook')">Cancel</button>
+      <button class="btn btn-primary" onclick="addHook()">Add Hook</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-add-bp">
+  <div class="modal">
+    <div class="modal-title">Add Breakpoint</div>
+    <div class="field-row">
+      <label>Address or function name</label>
+      <input type="text" id="bp-addr-input" placeholder="0x12345 or function_name">
+    </div>
+    <div class="field-row">
+      <label>Label</label>
+      <input type="text" id="bp-name-input" placeholder="my_bp">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-bp')">Cancel</button>
+      <button class="btn btn-primary" onclick="addBreakpoint()">Add Breakpoint</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-templates">
+  <div class="modal" style="min-width:500px">
+    <div class="modal-title">Script Templates</div>
+    <div id="template-list"></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-templates')">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-load-path">
+  <div class="modal">
+    <div class="modal-title">Load from File Path</div>
+    <div class="field-row">
+      <label>Absolute path to .so file</label>
+      <input type="text" id="load-path-input" placeholder="/data/app/lib/arm64/libnative.so">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-load-path')">Cancel</button>
+      <button class="btn btn-primary" onclick="loadFromPath()">Load</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Add Patch modal ────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-add-patch">
+  <div class="modal" style="min-width:480px">
+    <div class="modal-title">Add Patch</div>
+    <div class="field-row">
+      <label>Target address <span style="color:var(--text3);font-weight:400">— pick a precise instruction in the Disassembly tab for safer patches</span></label>
+      <div style="display:flex;gap:6px">
+        <input type="text" id="patch-addr-input" placeholder="0x12345" style="flex:1">
+        <button class="btn btn-ghost" type="button" onclick="jumpToDisasmFromPatch()" title="Open Disassembly to pick the target instruction">Pick…</button>
+      </div>
+    </div>
+    <div class="field-row">
+      <label>Assembly code <span style="color:var(--text3);font-weight:400">(auto-assembles to bytes)</span></label>
+      <textarea id="patch-asm-input" rows="3" placeholder="NOP&#10;MOV X0, #0&#10;RET"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <button class="btn btn-ghost" style="font-size:11px" onclick="previewAssembly()">Assemble Preview</button>
+      <span id="asm-preview" style="font-size:11px;color:var(--green);font-family:monospace;align-self:center"></span>
+    </div>
+    <div class="field-row">
+      <label>Or enter raw hex bytes directly</label>
+      <input type="text" id="patch-hex-input" placeholder="e.g. 1f2003d5 (NOP arm64)">
+    </div>
+    <div class="field-row">
+      <label>Label / description</label>
+      <input type="text" id="patch-label-input" placeholder="NOP out check">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-patch')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitPatch()">Apply Patch</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Add Comment modal ──────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-add-comment">
+  <div class="modal">
+    <div class="modal-title">Add Comment</div>
+    <div class="field-row">
+      <label>Address</label>
+      <input type="text" id="comment-addr-input" placeholder="0x12345">
+    </div>
+    <div class="field-row">
+      <label>Comment text</label>
+      <textarea id="comment-text-input" rows="3" placeholder="This function checks the license..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-add-comment')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitComment()">Add Comment</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Unsaved changes modal ──────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-unsaved">
+  <div class="modal">
+    <div class="modal-title">Unsaved Changes</div>
+    <p style="color:var(--text2);font-size:13px;margin-bottom:16px">
+      The current session has unsaved patches, comments, or annotations.
+      Save the project before switching?
+    </p>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-unsaved')">Cancel</button>
+      <button class="btn btn-danger" onclick="discardAndSwitch()">Discard</button>
+      <button class="btn btn-primary" onclick="saveProjectThenSwitch()">Save &amp; Switch</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Toast container ────────────────────────────────────────────────── -->
+<div id="toast-container"></div>
+
+<!-- App script -->
+<script src="/static/js/app.js"></script>
+</body>
+</html>

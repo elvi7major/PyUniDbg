@@ -1,0 +1,118 @@
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+.Python
+
+# ─── Distribution / packaging ────────────────────────────────────────────────
+build/
+dist/
+sdist/
+wheels/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+parts/
+var/
+*.egg-info/
+*.egg
+.installed.cfg
+MANIFEST
+
+# Generated egg-info with the wrong name from broken installs
+UNKNOWN.egg-info/
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Pip
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ─── Tests / coverage ────────────────────────────────────────────────────────
+.tox/
+.nox/
+.cache
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+htmlcov/
+.pytest_cache/
+.hypothesis/
+*.cover
+*.py,cover
+nosetests.xml
+
+# ─── Type checkers ───────────────────────────────────────────────────────────
+.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+
+# ─── Virtual environments ────────────────────────────────────────────────────
+.env
+.envrc
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# ─── IDE / editor ────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+*~
+.history/
+
+# ─── OS clutter ──────────────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ─── Translations ────────────────────────────────────────────────────────────
+*.mo
+*.pot
+
+# ─── PyUniDbg-specific artefacts ─────────────────────────────────────────────
+# Compiled native demo libraries, traces, and any user-uploaded binaries.
+*.so
+*.dylib
+*.apk
+*.dex
+*.aab
+*.drcov
+*.trace
+traces/
+snapshots/
+coverage_reports/
+
+# Web-UI runtime data (uploaded binaries, temp working dirs, project bundles)
+web_uploads/
+web_sessions/
+*.pyudbg
+
+# Debug / scratch files developers tend to drop in the repo root.
+scratch/
+sandbox/
+*.bak
+*.orig
+*.rej
+
+# ─── Local secrets ───────────────────────────────────────────────────────────
+.env.local
+.env.*.local
+secrets.*
+*.pem
+*.key
+*.p12

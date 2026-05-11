@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use PyUniDbg in academic work, please cite it as below."
+title: PyUniDbg
+abstract: >-
+  Pure-Python multi-architecture native library emulator (Android / iOS) with
+  JNI, hooks, GDB stub and a built-in web UI.
+type: software
+authors:
+  - family-names: Bendali
+    given-names: Brahim
+    alias: elvi7major
+    email: bendalisoftpro@gmail.com
+repository-code: "https://github.com/elvi7major/PyUniDbg"
+url: "https://github.com/elvi7major/PyUniDbg"
+license: Apache-2.0
+keywords:
+  - reverse-engineering
+  - emulator
+  - android
+  - ios
+  - unicorn
+  - jni
+  - dynamic-analysis
+version: 0.2.0
+date-released: 2026-05-11
