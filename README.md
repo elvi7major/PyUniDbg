@@ -36,7 +36,7 @@ without any Java dependency.
 
 ## Installation
 
-### From PyPI (once published)
+### From PyPI
 
 ```bash
 pip install pyunidbg                 # core engine only
@@ -152,12 +152,12 @@ streaming.
 
 ## Examples
 
-- [`examples/basic_usage.py`](examples/basic_usage.py) — minimal emulator
-  setup, memory and JNI string demo.
-- [`examples/real_world_demo/`](examples/real_world_demo/) — end-to-end demo
-  against a self-built native library that mirrors real-world Android
-  app patterns (anti-debug, sign generation, XOR string decryption,
-  init-array constructors).
+- `[examples/basic_usage.py](examples/basic_usage.py)` — minimal emulator
+setup, memory and JNI string demo.
+- `[examples/real_world_demo/](examples/real_world_demo/)` — end-to-end demo
+against a self-built native library that mirrors real-world Android
+app patterns (anti-debug, sign generation, XOR string decryption,
+init-array constructors).
 
 ## Project status
 
@@ -169,14 +169,14 @@ some integrations are still maturing. See
 ### Known limitations
 
 - iOS / Mach-O loading and the Objective-C runtime are functional for
-  simple binaries but have less coverage than the Android path.
+simple binaries but have less coverage than the Android path.
 - The x86 and x86_64 backends are new in 0.2.0; the SysV / cdecl ABIs and
-  most libc are wired up, but expect rougher edges than `arm` / `arm64`.
+most libc are wired up, but expect rougher edges than `arm` / `arm64`.
 - The optional `pyunidbg[concolic]` extra requires `z3-solver`, and
-  `pyunidbg[pwn]` requires `pwntools` — both are heavy native installs
-  that may need extra tooling on Windows / macOS.
+`pyunidbg[pwn]` requires `pwntools` — both are heavy native installs
+that may need extra tooling on Windows / macOS.
 - The web UI (`pyunidbg[web]`) is single-user by design; do not expose
-  it to untrusted networks without your own authentication layer.
+it to untrusted networks without your own authentication layer.
 
 ## Disclaimer
 
@@ -203,3 +203,4 @@ See [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.
 - [Keystone](https://www.keystone-engine.org/) — assembly / patching.
 - [LIEF](https://lief-project.github.io/) — ELF / Mach-O parsing.
 - [unidbg](https://github.com/zhkl0228/unidbg) — original inspiration.
+
